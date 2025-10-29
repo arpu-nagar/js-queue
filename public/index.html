@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Job Queue System</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: #333;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            color: white;
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .connection-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255,255,255,0.2);
+            padding: 8px 16px;
+            border-radius: 20px;
+            color: white;
+            font-size: 14px;
+            backdrop-filter: blur(10px);
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #ff4757;
+            transition: background 0.3s ease;
+        }
+
+        .status-dot.connected {
+            background: #2ed573;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .card {
+            background: rgba(255,255,255,0.95);
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.2);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 12px 48px rgba(0,0,0,0.15);
+        }
+
+        .card h3 {
+            margin-bottom: 20px;
+            color: #2c3e50;
+            font-size: 1.3rem;
+        }
+
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            text-decoration: none;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn.success { background: linear-gradient(135deg, #2ed573, #17a2b8); }
+        .btn.warning { background: linear-gradient(135deg, #ffa502, #ff6348); }
+        .btn.danger { background: linear-gradient(135deg, #ff4757, #c44569); }
+        .btn.info { background: linear-gradient(135deg, #5352ed, #3742fa); }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 15px;
+        }
+
+        .stat-item {
+            text-align: center;
+            padding: 15px;
+            background: rgba(255,255,255,0.7);
+            border-radius: 10px;
+            transition: all 0.3s ease;
+        }
+
+        .stat-item:hover {
+            background: rgba(255,255,255,0.9);
+            transform: scale(1.05);
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .stat-label {
+            font-size: 14px;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .jobs-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .job-item {
+            display: flex;
+            justify-content: between;
+            align-items: center;
+            padding: 12px;
+            margin-bottom: 8px;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+            animation: slideIn 0.5s ease;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        .job-item.queued { background: #e3f2fd; border-left: 4px solid #2196f3; }
+        .job-item.processing { 
+            background: #fff3e0; 
+            border-left: 4px solid #ff9800;
+            animation: pulse 2s infinite;
+        }
+        .job-item.completed { background: #e8f5e8; border-left: 4px solid #4caf50; }
+        .job-item.failed { background: #ffebee; border-left: 4px solid #f44336; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+
+        .job-id {
+            font-family: monospace;
+            font-size: 12px;
+            color: #666;
+            flex: 1;
+        }
+
+        .job-status {
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            color: white;
+        }
+
+        .job-status.queued { background: #2196f3; }
+        .job-status.processing { background: #ff9800; }
+        .job-status.completed { background: #4caf50; }
+        .job-status.failed { background: #f44336; }
+
+        .job-time {
+            font-size: 11px;
+            color: #999;
+            margin-left: 10px;
+        }
+
+        .loading {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+        }
+
+        .empty-state i {
+            font-size: 48px;
+            margin-bottom: 15px;
+            opacity: 0.5;
+        }
+
+        @media (max-width: 768px) {
+            .container { padding: 10px; }
+            .header h1 { font-size: 2rem; }
+            .controls { justify-content: center; }
+            .btn { flex: 1; min-width: 120px; justify-content: center; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚀 Job Queue System</h1>
+            <div class="connection-status">
+                <div class="status-dot" id="connectionDot"></div>
+                <span id="connectionStatus">Connecting...</span>
+            </div>
+        </div>
+
+        <div class="dashboard">
+            <div class="card">
+                <h3>📊 Statistics</h3>
+                <div class="stats">
+                    <div class="stat-item">
+                        <div class="stat-value" id="totalJobs">0</div>
+                        <div class="stat-label">Total</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="queuedJobs">0</div>
+                        <div class="stat-label">Queued</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="completedJobs">0</div>
+                        <div class="stat-label">Completed</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="failedJobs">0</div>
+                        <div class="stat-label">Failed</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>⚡ Controls</h3>
+                <div class="controls">
+                    <button class="btn success" onclick="addJobs(1)">
+                        ➕ Add 1 Job
+                    </button>
+                    <button class="btn info" onclick="addJobs(5)">
+                        📦 Add 5 Jobs
+                    </button>
+                    <button class="btn warning" onclick="addJobs(10)">
+                        🔥 Add 10 Jobs
+                    </button>
+                    <button class="btn danger" onclick="addJobs(20)">
+                        💥 Add 20 Jobs
+                    </button>
+                </div>
+                <button class="btn" onclick="clearCompleted()" style="width: 100%; margin-top: 10px;">
+                    🗑️ Clear Completed Jobs
+                </button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>📋 Job Queue</h3>
+            <div class="jobs-list" id="jobsList">
+                <div class="empty-state">
+                    <div>📭</div>
+                    <p>No jobs in queue. Add some jobs to get started!</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        class JobQueueUI {
+            constructor() {
+                this.socket = io();
+                this.jobs = new Map();
+                this.stats = { total: 0, queued: 0, completed: 0, failed: 0 };
+                this.init();
+            }
+
+            init() {
+                this.setupSocketListeners();
+                this.updateConnectionStatus(false);
+            }
+
+            setupSocketListeners() {
+                this.socket.on('connect', () => {
+                    console.log('Connected to server');
+                    this.updateConnectionStatus(true);
+                });
+
+                this.socket.on('disconnect', () => {
+                    console.log('Disconnected from server');
+                    this.updateConnectionStatus(false);
+                });
+
+                this.socket.on('job:queued', (job) => {
+                    console.log('Job queued:', job);
+                    this.jobs.set(job.id, job);
+                    this.renderJobs();
+                });
+
+                this.socket.on('job:processing', (job) => {
+                    console.log('Job processing:', job);
+                    this.jobs.set(job.id, job);
+                    this.renderJobs();
+                });
+
+                this.socket.on('job:completed', (job) => {
+                    console.log('Job completed:', job);
+                    this.jobs.set(job.id, job);
+                    this.renderJobs();
+                });
+
+                this.socket.on('job:failed', (job) => {
+                    console.log('Job failed:', job);
+                    this.jobs.set(job.id, job);
+                    this.renderJobs();
+                });
+
+                this.socket.on('queue:status', (status) => {
+                    this.stats = status;
+                    this.updateStats();
+                    
+                    status.jobs.forEach(job => {
+                        this.jobs.set(job.id, job);
+                    });
+                    this.renderJobs();
+                });
+            }
+
+            updateConnectionStatus(connected) {
+                const dot = document.getElementById('connectionDot');
+                const status = document.getElementById('connectionStatus');
+                
+                dot.classList.toggle('connected', connected);
+                status.textContent = connected ? 'Connected' : 'Disconnected';
+            }
+
+            updateStats() {
+                document.getElementById('totalJobs').textContent = this.stats.total;
+                document.getElementById('queuedJobs').textContent = this.stats.queued;
+                document.getElementById('completedJobs').textContent = this.stats.completed;
+                document.getElementById('failedJobs').textContent = this.stats.failed;
+            }
+
+            renderJobs() {
+                const jobsList = document.getElementById('jobsList');
+                const jobsArray = Array.from(this.jobs.values()).reverse().slice(0, 20);
+
+                if (jobsArray.length === 0) {
+                    jobsList.innerHTML = `
+                        <div class="empty-state">
+                            <div>📭</div>
+                            <p>No jobs in queue. Add some jobs to get started!</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                jobsList.innerHTML = jobsArray.map(job => `
+                    <div class="job-item ${job.status}" data-job-id="${job.id}">
+                        <div class="job-id">Job #${job.id.toString().slice(-8)}</div>
+                        <div class="job-status ${job.status}">${job.status}</div>
+                        <div class="job-time">${this.formatTime(job.createdAt)}</div>
+                    </div>
+                `).join('');
+            }
+
+            formatTime(timestamp) {
+                return new Date(timestamp).toLocaleTimeString();
+            }
+
+            async addJobs(count) {
+                try {
+                    const response = await fetch('/api/jobs/bulk', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ count })
+                    });
+                    const result = await response.json();
+                    console.log(`Added ${count} jobs:`, result);
+                } catch (error) {
+                    console.error('Error adding jobs:', error);
+                }
+            }
+
+            clearCompleted() {
+                const completedJobs = Array.from(this.jobs.values())
+                    .filter(job => job.status === 'completed' || job.status === 'failed');
+                
+                completedJobs.forEach(job => this.jobs.delete(job.id));
+                this.renderJobs();
+            }
+        }
+
+        const ui = new JobQueueUI();
+
+        function addJobs(count) {
+            ui.addJobs(count);
+        }
+
+        function clearCompleted() {
+            ui.clearCompleted();
+        }
+    </script>
+</body>
+</html>

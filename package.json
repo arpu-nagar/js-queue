@@ -1,0 +1,29 @@
+{
+  "name": "js-queue-system",
+  "version": "1.0.0",
+  "description": "A job queue system with Express and Socket.IO real-time updates",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "NODE_ENV=development nodemon server.js",
+    "prod": "NODE_ENV=production node server.js",
+    "test": "node test.js",
+    "health": "node health-check.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "socket.io": "^4.7.4",
+    "dotenv": "^16.3.1",
+    "winston": "^3.11.0",
+    "winston-daily-rotate-file": "^4.7.1",
+    "helmet": "^7.1.0",
+    "cors": "^2.8.5",
+    "compression": "^1.7.4"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  },
+  "keywords": ["job-queue", "express", "socket.io", "real-time"],
+  "author": "",
+  "license": "MIT"
+}
